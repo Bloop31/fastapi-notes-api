@@ -1,44 +1,48 @@
-from fastapi import FastAPI,HTTPException
-from pydantic import BaseModel
-from typing import List
+from fastapi import FastAPI, Depends, HTTPException
+from sqlalchemy.orm import Session
 
-app=FastAPI()
+import models
+import schemas
+import crud
+from database import engine, SessionLocal, Base
 
-notes_db=[]
-#Pydantic model
-class Note(BaseModel):
-    title:str
-    content:str
-#Root
-@app.get("/")
-def home():
-    return{"message":"Welcome to Notes API"}
-#Create note
-@app.post("/notes")
-def create_note(note:Note):
-    note_id=len(notes_db)+1
-    new_note={"id":note_id,**note.dict()}
-    notes_db.append(new_note)
-    return new_note
 
-#get all notes
-@app.get("/notes")
-def get_notes():
-    return notes_db
+# Create tables
+Base.metadata.create_all(bind=engine)
 
-#Get Single note
-@app.get("/note/{note_id}")
-def get_note(note_id:int):
-    for note in notes_db:
-        if note["id"]==note_id:
-            return note
-    raise HTTPException(status_code=404,detail="Note not found")
+app = FastAPI(title="Notes API", version="2.0")
 
-#Delete Note
-@app.delete("/note/{note_id}")
-def delete_note(note_id:int):
-    for note in notes_db:
-        if note["id"]==note_id:
-            notes_db.remove(note)
-            return {"message":"Not deleted"}
-    raise HTTPException(status_code=404,detail="Note not found")
+
+# Dependency
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+@app.post("/notes", response_model=schemas.NoteResponse)
+def create_note(note: schemas.NoteCreate, db: Session = Depends(get_db)):
+    return crud.create_note(db, note)
+
+
+@app.get("/notes", response_model=list[schemas.NoteResponse])
+def read_notes(db: Session = Depends(get_db)):
+    return crud.get_notes(db)
+
+
+@app.get("/notes/{note_id}", response_model=schemas.NoteResponse)
+def read_note(note_id: int, db: Session = Depends(get_db)):
+    note = crud.get_note(db, note_id)
+    if not note:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return note
+
+
+@app.delete("/notes/{note_id}")
+def delete_note(note_id: int, db: Session = Depends(get_db)):
+    note = crud.delete_note(db, note_id)
+    if not note:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return {"message": "Deleted successfully"}
